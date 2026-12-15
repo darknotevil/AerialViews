@@ -206,7 +206,7 @@ object VideoPlayerHelper {
         }
 
         else -> {
-            val dataSourceFactory = DefaultDataSource.Factory(context)
+            val dataSourceFactory = LegacyCdnDataSource.factory(context, mediaItem.localConfiguration?.uri)
             ProgressiveMediaSource
                 .Factory(dataSourceFactory)
                 .createMediaSource(mediaItem)

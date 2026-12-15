@@ -18,8 +18,8 @@ class Apple2018Video : AbstractVideo() {
                 VideoQuality.VIDEO_4K_HDR -> video4khdr
                 else -> video1080h264
             }.toString()
-        // Apple seems to be using an invalid certificate
-        return url.replace("https://", "http://").toUri()
+        // Apple CDN requires HTTPS.
+        return url.toUri()
     }
 
     override fun allUrls(): List<String> {
