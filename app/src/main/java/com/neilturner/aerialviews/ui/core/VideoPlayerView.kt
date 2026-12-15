@@ -1,6 +1,8 @@
 package com.neilturner.aerialviews.ui.core
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.AttributeSet
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
@@ -58,6 +60,7 @@ class VideoPlayerView
         private val refreshRateHelper by lazy { RefreshRateHelper(context) }
         private val mainScope = CoroutineScope(Dispatchers.Main + Job())
         private var isDestroyed = false
+        private val callbackHandler = Handler(Looper.getMainLooper())
         private var canChangePlaybackSpeed = true
         private var playbackSpeed = GeneralPrefs.playbackSpeed
         private var pausedTimestamp: Long = 0
@@ -85,8 +88,9 @@ class VideoPlayerView
 
         private fun replacePlayer(context: Context) {
             if (::exoPlayer.isInitialized) {
+                exoPlayer.removeListener(this)
                 player = null
-                exoPlayer.setVideoSurface(null)
+                exoPlayer.clearVideoSurface()
                 exoPlayer.release()
             }
 
@@ -101,22 +105,17 @@ class VideoPlayerView
 
             Timber.i("Releasing VideoPlayerView...")
             isDestroyed = true
-            pause()
-            exoPlayer.setVideoSurface(null)
-            // Release ExoPlayer to stop internal threads
-            // exoPlayer.release()
-            player?.release()
-            // Clear surface view to break context reference chain
-            player = null
-            // Cancel coroutine scope to prevent lambda callbacks from leaking
-            mainScope.cancel()
-            // Clear all callbacks to prevent context references
-            removeCallbacks(almostFinishedRunnable)
-            removeCallbacks(canChangePlaybackSpeedRunnable)
-            removeCallbacks(onErrorRunnable)
-            // Clear listener
             listener = null
+            callbackHandler.removeCallbacksAndMessages(null)
+            mainScope.cancel()
             cancelVolumeFade()
+
+            // Detach UI and listeners while the player is still usable.
+            exoPlayer.removeListener(this)
+            player = null
+            exoPlayer.clearVideoSurface()
+            exoPlayer.release()
+            Timber.i("VideoPlayerView released; callbacks cleared")
         }
 
         fun setVideo(media: AerialMedia) {
@@ -205,7 +204,7 @@ class VideoPlayerView
             wasPlaying = exoPlayer.playWhenReady
             exoPlayer.playWhenReady = false
             pausedTimestamp = System.currentTimeMillis()
-            removeCallbacks(almostFinishedRunnable)
+            callbackHandler.removeCallbacks(almostFinishedRunnable)
         }
 
         fun resume() {
@@ -217,7 +216,7 @@ class VideoPlayerView
         }
 
         fun stop() {
-            removeCallbacks(almostFinishedRunnable)
+            callbackHandler.removeCallbacks(almostFinishedRunnable)
             exoPlayer.stop()
         }
 
@@ -226,6 +225,7 @@ class VideoPlayerView
 
         @OptIn(UnstableApi::class)
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (isDestroyed) return
             when (playbackState) {
                 Player.STATE_IDLE -> {
                     Timber.i("Idle...")
@@ -307,6 +307,7 @@ class VideoPlayerView
             mediaItem: MediaItem?,
             reason: Int,
         ) {
+            if (isDestroyed) return
             when (reason) {
                 Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED -> {
                     Timber.i("Reason: Playlist changed")
@@ -332,14 +333,16 @@ class VideoPlayerView
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            if (isDestroyed) return
             super.onPlayerError(error)
-            removeCallbacks(almostFinishedRunnable)
+            callbackHandler.removeCallbacks(almostFinishedRunnable)
             FirebaseHelper.crashlyticsException(error.cause)
 
-            post(onErrorRunnable)
+            callbackHandler.post(onErrorRunnable)
         }
 
         override fun onPlayerErrorChanged(error: PlaybackException?) {
+            if (isDestroyed) return
             super.onPlayerErrorChanged(error)
             error?.let { Timber.e(it) }
         }
@@ -347,6 +350,7 @@ class VideoPlayerView
         @Suppress("DEPRECATION")
         @OptIn(UnstableApi::class)
         override fun onVideoSizeChanged(videoSize: VideoSize) {
+            if (isDestroyed) return
             super.onVideoSizeChanged(videoSize)
 
             val w = videoSize.width
@@ -374,7 +378,8 @@ class VideoPlayerView
         }
 
         private fun applyRotationFix(degrees: Float) {
-            post {
+            callbackHandler.post {
+                if (isDestroyed) return@post
                 val containerW = width.toFloat()
                 val containerH = height.toFloat()
                 if (containerW == 0f || containerH == 0f) return@post
@@ -423,6 +428,7 @@ class VideoPlayerView
         }
 
         private fun changeSpeed(increase: Boolean) {
+            if (isDestroyed) return
             if (!canChangePlaybackSpeed) return
             if (!exoPlayer.playWhenReady || !exoPlayer.isPlaying) return // Must be playing a video
             if (exoPlayer.currentPosition <= CHANGE_PLAYBACK_START_END_DELAY) return // No speed change at the start of the video
@@ -430,7 +436,7 @@ class VideoPlayerView
             if (exoPlayer.duration - exoPlayer.currentPosition <= CHANGE_PLAYBACK_START_END_DELAY) return
 
             canChangePlaybackSpeed = false
-            postDelayed(canChangePlaybackSpeedRunnable, CHANGE_PLAYBACK_SPEED_DELAY)
+            callbackHandler.postDelayed(canChangePlaybackSpeedRunnable, CHANGE_PLAYBACK_SPEED_DELAY)
 
             val currentSpeed = playbackSpeed
             var speedValues: Array<String>?
@@ -480,13 +486,14 @@ class VideoPlayerView
         }
 
         private fun setupAlmostFinishedRunnable() {
-            removeCallbacks(almostFinishedRunnable)
+            if (isDestroyed) return
+            callbackHandler.removeCallbacks(almostFinishedRunnable)
 
             if (state.startPosition <= 0 && state.endPosition <= 0 && state.type != AerialMediaSource.RTSP) {
                 if (GeneralPrefs.loopUntilSkipped) {
                     Timber.i("The video will only finish when skipped manually")
                 } else {
-                    postDelayed(almostFinishedRunnable, 2 * 1000)
+                    callbackHandler.postDelayed(almostFinishedRunnable, 2 * 1000)
                     if (progressBar) GlobalBus.post(ProgressBarEvent(ProgressState.RESET))
                 }
                 return
@@ -534,7 +541,7 @@ class VideoPlayerView
                 Timber.i("The video will only finish when skipped manually")
             } else {
                 Timber.i("Video will finish in: ${durationMinusSpeedAndProgressAndFade.milliseconds}")
-                postDelayed(almostFinishedRunnable, durationMinusSpeedAndProgressAndFade)
+                callbackHandler.postDelayed(almostFinishedRunnable, durationMinusSpeedAndProgressAndFade)
             }
         }
 
