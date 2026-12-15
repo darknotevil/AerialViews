@@ -9,6 +9,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -122,7 +123,8 @@ object VideoPlayerHelper {
 
         val player =
             ExoPlayer
-                .Builder(context)
+                .Builder(context.applicationContext)
+                .setBandwidthMeter(DefaultBandwidthMeter.Builder(context.applicationContext).build())
                 .setTrackSelector(trackSelector)
                 .setLoadControl(loadControl)
                 .setRenderersFactory(rendererFactory)
@@ -206,7 +208,7 @@ object VideoPlayerHelper {
         }
 
         else -> {
-            val dataSourceFactory = DefaultDataSource.Factory(context)
+            val dataSourceFactory = LegacyCdnDataSource.factory(context, mediaItem.localConfiguration?.uri)
             ProgressiveMediaSource
                 .Factory(dataSourceFactory)
                 .createMediaSource(mediaItem)

@@ -844,8 +844,8 @@ class ScreenController(
         overlayEventBridge.stop()
         // Remove video view from parent to break context reference chain
         val videoParent = videoViewBinding.root.parent as? ViewGroup
-        videoParent?.removeView(videoViewBinding.root)
         videoPlayer.release()
+        videoParent?.removeView(videoViewBinding.root)
         imagePlayer.release()
         ktorServer?.stop()
         nowPlayingService?.stop()

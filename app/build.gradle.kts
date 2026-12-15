@@ -196,6 +196,7 @@ dependencies {
     ksp(libs.room3.compiler)
     implementation(libs.sqlite.framework)
     implementation(libs.bundles.exoplayer)
+    implementation("androidx.media3:media3-datasource-okhttp:1.11.0")
     implementation(libs.media3.container)
     implementation(libs.sardine.android)
     implementation(libs.smbj)

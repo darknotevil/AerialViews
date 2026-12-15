@@ -5,7 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.decodeFromString
 import okhttp3.MediaType.Companion.toMediaType
 import retrofit2.Converter
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
@@ -30,7 +30,7 @@ object JsonHelper {
     ): T =
         withContext(Dispatchers.IO) {
             context.resources.openRawResource(resId).use {
-                return@withContext json.decodeFromStream<T>(it)
+                return@withContext json.decodeFromString<T>(String(it.readBytes(), Charsets.UTF_8))
             }
         }
 
@@ -40,7 +40,7 @@ object JsonHelper {
     ): Map<String, String> =
         withContext(Dispatchers.IO) {
             context.resources.openRawResource(resId).use {
-                return@withContext json.decodeFromStream<Map<String, String>>(it)
+                return@withContext json.decodeFromString<Map<String, String>>(String(it.readBytes(), Charsets.UTF_8))
             }
         }
 }
